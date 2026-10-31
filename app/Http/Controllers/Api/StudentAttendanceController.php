@@ -325,35 +325,39 @@ class StudentAttendanceController extends Controller
             ->keyBy('student_id');
 
         $counts = ['present' => 0, 'late' => 0, 'absent' => 0, 'leave' => 0];
-        $unmarked = 0;
         foreach ($students as $student) {
             $att = $attendances->get($student->id);
             $status = $att?->status ?? 'absent';
             if (isset($counts[$status])) $counts[$status]++;
-            if (!$att) $unmarked++;
         }
 
         $teacherNote = $attendances->first()?->teacher_name;
-        $logoB64 = $this->fileDataUri(resource_path('assets/nsse_logo.png'));
 
-        $statusLabel = function ($status) {
+        $statusMeta = function ($status) {
             $map = [
-                'present' => 'Present',
-                'late'    => 'Late',
-                'absent'  => 'Absent',
-                'leave'   => 'Leave',
+                'present' => ['Present', 'E7F7EE', '0B6B43'],
+                'late'    => ['Late', 'FBF1DF', '8A5A0B'],
+                'absent'  => ['Absent', 'FCEAEA', 'A01B1B'],
+                'leave'   => ['Leave', 'E9F0FE', '1D4ED8'],
             ];
-            return $map[$status] ?? '—';
+            return $map[$status] ?? ['Not Marked', 'F1F5F9', '475569'];
         };
 
         $photoCell = function ($student) {
             if ($student->photo_path) {
-                $uri = $this->fileDataUri(storage_path('app/public/' . $student->photo_path), 80, 96, true);
+                $uri = $this->fileDataUri(storage_path('app/public/' . $student->photo_path), 64, 76, true);
                 if ($uri) {
-                    return '<img src="' . $uri . '" width="34" height="40" style="object-fit:cover;border:1px solid #9CA3AF;" />';
+                    return '<img src="' . $uri . '" width="27" height="32" style="border-radius:1.5mm;" />';
                 }
             }
-            return '<div style="width:34px;height:40px;background-color:#F3F4F6;border:1px solid #D1D5DB;border-radius:4px;color:#9CA3AF;text-align:center;line-height:40px;font-size:6pt;">NO PHOTO</div>';
+            return '<div style="width:27px;height:32px;background-color:#EEF2F0;border-radius:1.5mm;color:#A3AFA9;text-align:center;line-height:32px;font-size:7pt;">—</div>';
+        };
+
+        $statusPill = function ($status) use ($statusMeta) {
+            [$label, $bg, $fg] = $statusMeta($status);
+            return '<table width="100%" style="border-collapse:collapse;"><tr><td style="background-color:#' . $bg .
+                ';color:#' . $fg . ';font-size:6.4pt;font-weight:bold;text-align:center;padding:1mm 0;border-radius:1.8mm;">' .
+                $label . '</td></tr></table>';
         };
 
         $rows = '';
@@ -362,16 +366,15 @@ class StudentAttendanceController extends Controller
             $n++;
             $att = $attendances->get($student->id);
             $status = $att?->status ?? 'absent';
-            $remarks = $att?->remarks ?: '';
             $markedAt = $att?->marked_at ? Carbon::parse($att->marked_at)->format('H:i') : '';
             $rows .= '<tr>
-                <td style="text-align:center;color:#6B7280;font-size:8.5pt;">' . $n . '</td>
-                <td style="text-align:center;">' . $photoCell($student) . '</td>
-                <td style="font-size:8pt;color:#374151;font-family:monospace;">' . e($student->registration_no) . '</td>
-                <td style="font-weight:bold;color:#111827;font-size:9pt;">' . e($student->student_name) . '</td>
-                <td style="font-size:8pt;color:#6B7280;">' . e($student->father_name ?: '—') . '</td>
-                <td style="font-size:8pt;color:#374151;">' . e($remarks ?: '—') . ($markedAt ? ' <span style="color:#6B7280;">' . $markedAt . '</span>' : '') . '</td>
-                <td style="text-align:center;font-size:8pt;font-weight:bold;color:' . ($status === 'present' ? '#166534' : ($status === 'late' ? '#92400e' : ($status === 'leave' ? '#1e40af' : '#7f1d1d'))) . ';">' . $statusLabel($status) . '</td>
+                <td class="c muted">' . $n . '</td>
+                <td class="c">' . $photoCell($student) . '</td>
+                <td class="reg">' . e($student->registration_no) . '</td>
+                <td class="nm">' . e($student->student_name) . '</td>
+                <td class="muted">' . e($student->father_name ?: '—') . '</td>
+                <td class="c muted">' . ($markedAt ?: '—') . '</td>
+                <td class="c">' . $statusPill($status) . '</td>
             </tr>';
         }
 
@@ -379,139 +382,218 @@ class StudentAttendanceController extends Controller
         $generatedAt = Carbon::now()->format('d M Y, g:ia');
         $teacherNoteDisplay = $teacherNote ?: '—';
         $studentCount = $students->count();
+        $studentCountLabel = $studentCount . ' ' . ($studentCount === 1 ? 'student' : 'students');
 
         // Build dynamic HTML pieces outside heredoc to avoid base64 text leakage
-        $logoHtml = $logoB64 ? '<img src="' . $logoB64 . '" width="36" height="36" style="margin-right:3mm; vertical-align:middle;" />' : '';
+        $logoB64 = $this->circularLogoDataUri();
+        $logoHtml = $logoB64 ? '<img src="' . $logoB64 . '" width="54" height="54" />' : '';
+
+        $bannerUri = $this->bannerDataUri();
+        $bannerHtml = $bannerUri
+            ? '<img src="' . $bannerUri . '" style="width:184mm;height:21mm;" />'
+            : '';
 
         $html = <<<HTML
 <style>
-    @page { margin: 12mm 14mm 14mm 14mm; }
-    body { font-family: 'Helvetica', 'Arial', sans-serif; color:#111827; font-size:8.5pt; line-height:1.3; margin:0; padding:0; }
-    .header { width:100%; border-bottom:2px solid #111827; padding-bottom:3mm; margin-bottom:4mm; }
-    .header-left { float:left; }
-    .header-right { float:right; text-align:right; }
-    .school-name { font-size:14pt; font-weight:bold; color:#111827; letter-spacing:0.4pt; margin:0; }
-    .school-sub { font-size:7.5pt; color:#6B7280; text-transform:uppercase; letter-spacing:0.8pt; margin:0; }
-    .report-title { font-size:12pt; font-weight:bold; color:#111827; margin:0; }
-    .report-sub { font-size:7pt; color:#6B7280; margin:0; }
-    .clear { clear:both; }
-    .info-table { width:100%; border-collapse:collapse; margin-bottom:3mm; }
-    .info-table td { border:0.5px solid #D1D5DB; padding:1.3mm 2mm; font-size:7.5pt; }
-    .info-table td.label { background-color:#F3F4F6; font-weight:bold; color:#374151; width:16%; }
-    .info-table td.value { color:#111827; }
-    .summary { width:100%; border-collapse:collapse; margin-bottom:3mm; }
-    .summary td { border:0.5px solid #D1D5DB; padding:1.5mm 2mm; font-size:7.5pt; text-align:center; }
-    .summary td.total { background-color:#111827; color:#FFFFFF; font-weight:bold; }
-    .summary td.count { font-weight:bold; font-size:8pt; }
-    .summary td.present { color:#166534; }
-    .summary td.late { color:#92400e; }
-    .summary td.absent { color:#7f1d1d; }
-    .summary td.leave { color:#1e40af; }
-    table.roster { width:100%; border-collapse:collapse; margin-bottom:2mm; }
-    table.roster thead { display:table-header-group; }
-    table.roster th { background-color:#111827; color:#FFFFFF; font-size:6.5pt; text-transform:uppercase; letter-spacing:0.3pt; padding:1.5mm 1mm; border:0.5px solid #111827; text-align:left; }
-    table.roster th.center { text-align:center; }
-    table.roster td { border:0.5px solid #D1D5DB; padding:1.5mm 1mm; vertical-align:middle; font-size:7.5pt; }
-    table.roster tr:nth-child(even) td { background-color:#F9FAFB; }
-    table.roster tr { page-break-inside:avoid; }
-    .footer { margin-top:4mm; border-top:0.5px solid #D1D5DB; padding-top:1.5mm; font-size:6.5pt; color:#6B7280; text-align:center; }
+    @page { margin: 9mm 13mm 15mm 13mm; }
+    body { font-family: dejavusans, sans-serif; font-size:8pt; color:#22302A; }
+    .band { width:100%; background-color:#0B462C; }
+    .band td { vertical-align:middle; }
+    .school { font-size:12.5pt; font-weight:bold; color:#FFFFFF; letter-spacing:0.2pt; }
+    .campus { font-size:6.4pt; color:#C5A059; letter-spacing:1.1pt; text-transform:uppercase; margin-top:0.8mm; }
+    .doc-kind { font-size:6.4pt; color:#C5A059; letter-spacing:1.2pt; font-weight:bold; text-align:right; text-transform:uppercase; }
+    .doc-date { font-size:9pt; color:#FFFFFF; font-weight:bold; text-align:right; margin-top:0.8mm; }
+    .gap { height:5mm; }
+    .meta { width:100%; border-collapse:collapse; background-color:#F6FAF7; border-left:1mm solid #C5A059; }
+    .meta td { padding:2.6mm 3mm; vertical-align:top; }
+    .meta-label { font-size:5.8pt; letter-spacing:0.8pt; color:#7C8A83; text-transform:uppercase; }
+    .meta-value { font-size:8pt; color:#0F231A; font-weight:bold; margin-top:0.7mm; }
+    .cards { width:100%; border-collapse:separate; border-spacing:2.5mm 0; }
+    .cards td { background-color:#FFFFFF; border:0.4px solid #E3E9E6; border-radius:2mm; padding:3.2mm 2mm; text-align:center; }
+    .card-bar { height:1.2mm; border-radius:1mm; margin-bottom:2.2mm; }
+    .card-num { font-size:15pt; font-weight:bold; line-height:1.05; }
+    .card-label { font-size:5.8pt; letter-spacing:0.9pt; text-transform:uppercase; color:#7C8A83; margin-top:1mm; }
+    .h2 { border-left:1.2mm solid #C5A059; padding-left:2.2mm; font-size:8.2pt; font-weight:bold; color:#062618; text-transform:uppercase; letter-spacing:0.8pt; }
+    .roster { width:100%; border-collapse:collapse; }
+    .roster thead { display:table-header-group; }
+    .roster th { background-color:#062618; color:#FFFFFF; font-size:6.2pt; font-weight:bold; letter-spacing:0.7pt; padding:2.2mm 2mm; text-align:left; }
+    .roster th.c { text-align:center; }
+    .roster td { border-bottom:0.4px solid #E8EEEA; padding:1.9mm 2mm; vertical-align:middle; font-size:7.6pt; }
+    .roster tr:nth-child(even) td { background-color:#F7FAF8; }
+    .roster tr { page-break-inside:avoid; }
+    .c { text-align:center; }
+    .reg { font-size:7pt; color:#4B5A53; }
+    .nm { font-weight:bold; color:#0F231A; }
+    .muted { color:#78867F; font-size:7.2pt; }
 </style>
 
-<div class="header">
-    <div class="header-left">
-        {$logoHtml}
-        <p class="school-name">NAWAZ SHARIF SCHOOL OF EMINENCE</p>
-        <p class="school-sub">Chunian Campus · Official Attendance Register</p>
-    </div>
-    <div class="header-right">
-        <p class="report-title">Daily Attendance Report</p>
-        <p class="report-sub">{$dateHuman}</p>
-    </div>
-    <div class="clear"></div>
-</div>
-
-<table class="info-table">
+<table class="band" width="100%">
     <tr>
-        <td class="label">Date</td>
-        <td class="value">{$dateHuman}</td>
-        <td class="label">Class</td>
-        <td class="value">{$class}</td>
-        <td class="label">Section</td>
-        <td class="value">{$section}</td>
-        <td class="label">Session</td>
-        <td class="value">{$session}</td>
+        <td width="22mm" style="padding:5mm 0 5mm 4.5mm;">{$logoHtml}</td>
+        <td style="padding:5mm 3mm;">
+            <div class="school">NAWAZ SHARIF SCHOOL OF EMINENCE</div>
+            <div class="campus">Chunian Campus &nbsp;·&nbsp; Official Attendance Register</div>
+        </td>
+        <td width="54mm" style="padding:5mm 4.5mm 5mm 0;">
+            <div class="doc-kind">Daily Attendance Report</div>
+            <div class="doc-date">{$dateHuman}</div>
+        </td>
     </tr>
+</table>
+{$bannerHtml}
+
+<div class="gap"></div>
+
+<table class="meta" width="100%">
     <tr>
-        <td class="label">Marked By</td>
-        <td class="value">{$teacherNoteDisplay}</td>
-        <td class="label">Total Students</td>
-        <td class="value">{$studentCount}</td>
-        <td class="label">Generated</td>
-        <td class="value" colspan="2">{$generatedAt}</td>
+        <td width="24%"><div class="meta-label">Class &amp; Section</div><div class="meta-value">{$class} — {$section}</div></td>
+        <td width="22%"><div class="meta-label">Session</div><div class="meta-value">{$session}</div></td>
+        <td width="30%"><div class="meta-label">Marked By</div><div class="meta-value">{$teacherNoteDisplay}</div></td>
+        <td width="24%"><div class="meta-label">Enrolled</div><div class="meta-value">{$studentCountLabel}</div></td>
     </tr>
 </table>
 
-<table class="summary">
+<div class="gap"></div>
+
+<table class="cards" width="100%">
     <tr>
-        <td class="total">TOTAL</td>
-        <td class="count present">{$counts['present']}</td>
-        <td class="count late">{$counts['late']}</td>
-        <td class="count absent">{$counts['absent']}</td>
-        <td class="count leave">{$counts['leave']}</td>
-    </tr>
-    <tr>
-        <td></td>
-        <td style="font-size:6.5pt;color:#6B7280;">Present</td>
-        <td style="font-size:6.5pt;color:#6B7280;">Late</td>
-        <td style="font-size:6.5pt;color:#6B7280;">Absent</td>
-        <td style="font-size:6.5pt;color:#6B7280;">Leave</td>
+        <td width="25%"><div class="card-bar" style="background-color:#0B6B43;"></div><div class="card-num" style="color:#0B6B43;">{$counts['present']}</div><div class="card-label">Present</div></td>
+        <td width="25%"><div class="card-bar" style="background-color:#C5A059;"></div><div class="card-num" style="color:#9A7420;">{$counts['late']}</div><div class="card-label">Late</div></td>
+        <td width="25%"><div class="card-bar" style="background-color:#B02727;"></div><div class="card-num" style="color:#A01B1B;">{$counts['absent']}</div><div class="card-label">Absent</div></td>
+        <td width="25%"><div class="card-bar" style="background-color:#2B5FBF;"></div><div class="card-num" style="color:#1D4ED8;">{$counts['leave']}</div><div class="card-label">Leave</div></td>
     </tr>
 </table>
 
-<table class="roster">
+<div class="gap"></div>
+
+<div class="h2">Attendance Register &nbsp;·&nbsp; {$studentCountLabel}</div>
+<div style="height:2.5mm;"></div>
+
+<table class="roster" width="100%">
 <thead>
 <tr>
-    <th style="width:5mm;" class="center">#</th>
-    <th style="width:12mm;" class="center">Photo</th>
-    <th style="width:18mm;">Reg. No</th>
+    <th class="c" width="8mm">#</th>
+    <th class="c" width="14mm">Photo</th>
+    <th width="25mm">Reg. No</th>
     <th>Student Name</th>
-    <th style="width:22mm;">Father Name</th>
-    <th style="width:18mm;">Time</th>
-    <th style="width:15mm;">Status</th>
+    <th width="40mm">Father Name</th>
+    <th class="c" width="16mm">Punch</th>
+    <th class="c" width="24mm">Status</th>
 </tr>
 </thead>
 <tbody>
-' . $rows . '
+{$rows}
 </tbody>
 </table>
-
-<div class="footer">
-    Generated by NSSE Portal · Bio Attendance System · ' . $generatedAt . ' &nbsp;|&nbsp; Page {PAGENO} of {nbpg}
-</div>
 HTML;
 
         $mpdf = new Mpdf([
             'mode' => 'utf-8',
             'format' => 'A4',
-            'margin_left' => 15,
-            'margin_right' => 15,
-            'margin_top' => 12,
-            'margin_bottom' => 14,
+            'margin_left' => 13,
+            'margin_right' => 13,
+            'margin_top' => 9,
+            'margin_bottom' => 15,
             'margin_header' => 0,
-            'margin_footer' => 8,
+            'margin_footer' => 6,
             'tempDir' => sys_get_temp_dir(),
-            'setHTMLHeader' => true,
         ]);
 
-        $mpdf->SetHTMLFooter('<div style="border-top:0.5px solid #D1D5DB; padding-top:1.5mm; font-size:6.5pt; color:#6B7280; text-align:center; width:100%;">
-            Generated by NSSE Portal · Bio Attendance System · ' . $generatedAt . ' &nbsp;|&nbsp; Page {PAGENO} of {nbpg}
-        </div>');
+        $mpdf->SetHTMLFooter('<table width="100%" style="border-top:0.5px solid #D8E3DC; font-size:6.2pt; color:#7C8A83; padding-top:2mm;">
+            <tr>
+                <td width="40%">NSSE Portal · Bio Attendance System</td>
+                <td width="30%" align="center">Generated ' . $generatedAt . '</td>
+                <td width="30%" align="right">Page {PAGENO} of {nbpg}</td>
+            </tr>
+        </table>');
         $mpdf->WriteHTML($html);
 
         $fileName = 'attendance_' . str_replace(['(', ')', ' '], '_', $class) . '_' . $section . '_' . $date . '.pdf';
         return response($mpdf->Output($fileName, 'S'), 200)
             ->header('Content-Type', 'application/pdf')
             ->header('Content-Disposition', 'attachment; filename="' . $fileName . '"');
+    }
+
+    /**
+     * School crest with the square white background masked into a clean circle.
+     */
+    private function circularLogoDataUri(): ?string
+    {
+        $source = resource_path('assets/nsse_logo.png');
+        $cacheDir = storage_path('app/public/brand');
+        $cache = $cacheDir . '/logo-circle.png';
+
+        if (!is_file($cache) && is_file($source) && function_exists('imagecreatefrompng')) {
+            $img = @imagecreatefrompng($source);
+            if ($img !== false) {
+                $w = imagesx($img);
+                $h = imagesy($img);
+                $radius = min($w, $h) / 2;
+                $cx = $w / 2;
+                $cy = $h / 2;
+                imagealphablending($img, false);
+                for ($x = 0; $x < $w; $x++) {
+                    for ($y = 0; $y < $h; $y++) {
+                        $dx = $x - $cx;
+                        $dy = $y - $cy;
+                        if (($dx * $dx + $dy * $dy) > ($radius * $radius)) {
+                            imagesetpixel($img, $x, $y, imagecolorallocatealpha($img, 255, 255, 255, 127));
+                        }
+                    }
+                }
+                imagesavealpha($img, true);
+                if (!is_dir($cacheDir)) {
+                    @mkdir($cacheDir, 0775, true);
+                }
+                @imagepng($img, $cache, 9);
+                imagedestroy($img);
+            }
+        }
+
+        return is_file($cache) ? $this->fileDataUri($cache, 120, 120) : null;
+    }
+
+    /**
+     * Themed wave banner strip (deep green body fading into two waves).
+     */
+    private function bannerDataUri(): ?string
+    {
+        if (!function_exists('imagecreatetruecolor')) return null;
+
+        $w = 1400;
+        $h = 160;
+        $img = imagecreatetruecolor($w, $h);
+        if ($img === false) return null;
+        imagealphablending($img, true);
+
+        $deep  = imagecolorallocate($img, 11, 70, 44);    // #0B462C
+        $mid   = imagecolorallocate($img, 18, 96, 60);    // #12603C
+        $gold  = imagecolorallocate($img, 197, 160, 89);  // #C5A059
+        $white = imagecolorallocate($img, 255, 255, 255);
+
+        imagefilledrectangle($img, 0, 0, $w, $h, $deep);
+
+        // Soft lighter-green swell behind the waves.
+        for ($x = 0; $x < $w; $x++) {
+            $y = (int) round(76 + 20 * sin(($x / $w) * 2 * M_PI * 1.35 + 0.6));
+            imagefilledrectangle($img, $x, $y, $x, $y + 26, $mid);
+        }
+
+        // Gold crest riding on the white wave that closes the header.
+        for ($x = 0; $x < $w; $x++) {
+            $y = (int) round(122 + 12 * sin(($x / $w) * 2 * M_PI * 1.15 + 2.4));
+            imagefilledrectangle($img, $x, $y - 5, $x, $y - 1, $gold);
+            imagefilledrectangle($img, $x, $y, $x, $h, $white);
+        }
+
+        ob_start();
+        $encoded = imagepng($img, null, 7);
+        $data = ob_get_clean();
+        imagedestroy($img);
+
+        if (!$encoded || $data === false || $data === '') return null;
+
+        return 'data:image/png;base64,' . base64_encode($data);
     }
 
     private function fileDataUri(string $path, int $maxWidth = 144, int $maxHeight = 144, bool $jpeg = false): ?string
