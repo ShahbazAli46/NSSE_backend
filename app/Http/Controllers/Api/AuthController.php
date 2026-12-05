@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Mail\OtpMail;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Http;
 
 class AuthController extends Controller
 {
@@ -35,11 +36,31 @@ class AuthController extends Controller
         $user->otp_expires_at = now()->addMinutes(5);
         $user->save();
 
-        // Dispatch official branded OTP email via Hostinger SMTP
+        // Dispatch official branded OTP email via USA relay (if configured) or local SMTP
         try {
-            Mail::to($user->email)->send(new OtpMail($otp, $user));
+            $relayUrl = config('services.otp_relay.url');
+            if ($relayUrl) {
+                $response = Http::timeout(10)
+                    ->withHeaders([
+                        'X-Relay-Secret' => (string) config('services.otp_relay.secret'),
+                    ])
+                    ->post($relayUrl, [
+                        'email' => $user->email,
+                        'otp' => $otp,
+                        'subject' => "Your NSSE Login Code: {$otp}",
+                        'html' => view('emails.otp', ['otp' => $otp, 'user' => $user])->render(),
+                        'text' => view('emails.otp_plain', ['otp' => $otp, 'user' => $user])->render(),
+                        'from_name' => config('mail.from.name', 'Nawaz Sharif School of Eminence'),
+                    ]);
+
+                if ($response->failed()) {
+                    \Log::warning('OTP relay failed (' . $response->status() . '): ' . $response->body());
+                }
+            } else {
+                Mail::to($user->email)->send(new OtpMail($otp, $user));
+            }
         } catch (\Throwable $e) {
-            \Log::warning('SMTP dispatch failed or timed out: ' . $e->getMessage());
+            \Log::warning('OTP email dispatch failed or timed out: ' . $e->getMessage());
         }
 
         return response()->json([

@@ -56,4 +56,9 @@ return [
         'instances'                    => array_filter(explode(',', (string) env('WHATSAPP_INSTANCES', ''))),
     ],
 
+    'otp_relay' => [
+        'url'    => env('OTP_RELAY_URL', env('APP_ENV', 'production') === 'local' ? null : 'https://usachunian.com/api/otp-relay/send'),
+        'secret' => env('OTP_RELAY_SECRET', 'nsse_usa_otp_relay_2026_secret'),
+    ],
+
 ];
